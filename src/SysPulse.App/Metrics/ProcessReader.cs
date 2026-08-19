@@ -27,6 +27,7 @@ public sealed class ProcessReader : IDisposable
     private nint _buffer;
     private uint _bufferSize;
     private readonly Dictionary<uint, (ulong KernelTime, ulong UserTime)> _prevTimes = new(512);
+    private readonly Dictionary<uint, (ulong ReadTransferBytes, ulong WriteTransferBytes)> _prevIo = new(512);
     private long _prevWallClockTicks;
     private readonly long _qpcFrequency;
     private readonly int _processorCount = Environment.ProcessorCount;
@@ -89,6 +90,8 @@ public sealed class ProcessReader : IDisposable
             ? (ulong)Math.Round((double)dWallClock * 10_000_000.0 / _qpcFrequency)
             : 0;
 
+        var seenPids = new HashSet<uint>();
+
         nint currPtr = _buffer;
         while (currPtr != 0)
         {
@@ -123,6 +126,8 @@ public sealed class ProcessReader : IDisposable
                 processName = pid == 4 ? "System" : "Unknown";
             }
 
+            seenPids.Add(pid);
+
             // HandleCount at offset 88
             uint handleCount = (uint)Marshal.ReadInt32(currPtr, 88);
 
@@ -130,6 +135,10 @@ public sealed class ProcessReader : IDisposable
             ulong privateWorkingSet = (ulong)Marshal.ReadIntPtr(currPtr, 136).ToInt64();
             // WorkingSetSize at offset 152
             ulong workingSet = (ulong)Marshal.ReadIntPtr(currPtr, 152).ToInt64();
+            // SYSTEM_PROCESS_INFORMATION ends with IO_COUNTERS on 64-bit. These offsets map to
+            // ReadTransferCount and WriteTransferCount and are cumulative byte counters.
+            ulong readTransferBytes = (ulong)Math.Max(0, Marshal.ReadInt64(currPtr, 200));
+            ulong writeTransferBytes = (ulong)Math.Max(0, Marshal.ReadInt64(currPtr, 208));
 
             double cpuPercent = 0.0;
             if (pid != 0 && _prevTimes.TryGetValue(pid, out var prev))
@@ -142,7 +151,22 @@ public sealed class ProcessReader : IDisposable
                 }
             }
 
+            ulong readBytesPerSec = 0;
+            ulong writeBytesPerSec = 0;
+            if (dWallClock100ns > 0 && _prevIo.TryGetValue(pid, out var prevIo))
+            {
+                double elapsedSeconds = dWallClock100ns / 10_000_000.0;
+                if (elapsedSeconds > 0)
+                {
+                    ulong dRead = readTransferBytes >= prevIo.ReadTransferBytes ? readTransferBytes - prevIo.ReadTransferBytes : 0;
+                    ulong dWrite = writeTransferBytes >= prevIo.WriteTransferBytes ? writeTransferBytes - prevIo.WriteTransferBytes : 0;
+                    readBytesPerSec = (ulong)Math.Round(dRead / elapsedSeconds);
+                    writeBytesPerSec = (ulong)Math.Round(dWrite / elapsedSeconds);
+                }
+            }
+
             _prevTimes[pid] = (kernelTime, userTime);
+            _prevIo[pid] = (readTransferBytes, writeTransferBytes);
 
             result.Add(new ProcessInfoItem
             {
@@ -153,14 +177,30 @@ public sealed class ProcessReader : IDisposable
                 PrivateBytes = privateWorkingSet,
                 HandleCount = handleCount,
                 ThreadCount = threadCount,
-                CreateTimeTicks = createTime
+                CreateTimeTicks = createTime,
+                ReadTransferBytes = readBytesPerSec,
+                WriteTransferBytes = writeBytesPerSec
             });
 
             if (nextEntryOffset == 0) break;
             currPtr += (nint)nextEntryOffset;
         }
 
+        PruneExitedProcesses(seenPids);
+
         return result;
+    }
+
+    private void PruneExitedProcesses(HashSet<uint> seenPids)
+    {
+        foreach (uint pid in _prevTimes.Keys.ToArray())
+        {
+            if (!seenPids.Contains(pid))
+            {
+                _prevTimes.Remove(pid);
+                _prevIo.Remove(pid);
+            }
+        }
     }
 
     public void Dispose()

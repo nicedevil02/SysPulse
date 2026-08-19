@@ -165,7 +165,11 @@ public sealed class MetricsSampler : IDisposable
         _cts.Cancel();
         if (_samplerThread.IsAlive)
         {
-            _samplerThread.Join(1000);
+            int joinTimeoutMs = (int)Math.Clamp(_intervalMs + 1_500u, 2_000u, 12_000u);
+            if (!_samplerThread.Join(joinTimeoutMs))
+            {
+                return;
+            }
         }
         _cts.Dispose();
     }

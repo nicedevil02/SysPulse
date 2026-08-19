@@ -110,9 +110,9 @@ public static class FocusMode
 
     public static void Disable()
     {
-        if (!_isActive) return;
-
         string journalPath = GetJournalPath();
+        if (!_isActive && !File.Exists(journalPath)) return;
+
         lock (JournalLock)
         {
             try
@@ -131,7 +131,8 @@ public static class FocusMode
                     File.Delete(journalPath);
                 }
 
-                // Restore Power Scheme
+                // Restore Power Scheme. When disabling after a normal Enable() call, use the
+                // in-memory saved value; crash/startup recovery restores via journal replay above.
                 RestorePowerScheme();
 
                 _isActive = false;
