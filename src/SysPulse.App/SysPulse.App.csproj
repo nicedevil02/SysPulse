@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>false</UseWindowsForms>
+    <UseWPF>false</UseWPF>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\SysPulse.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SysPulse.Core\SysPulse.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\strings.fa.json">
+      <LogicalName>strings.fa.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\assets\strings.en.json">
+      <LogicalName>strings.en.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\assets\SysPulse.ico">
+      <LogicalName>SysPulse.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>
