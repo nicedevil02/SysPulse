@@ -15,7 +15,7 @@ public static class FontCache
     public static void Initialize()
     {
         // Check font availability or default to Segoe UI
-        _preferredFontFace = "Segoe UI";
+        _preferredFontFace = "Segoe UI Variable Text";
     }
 
     public static unsafe nint GetFont(int height, int weight = 400)

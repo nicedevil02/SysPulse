@@ -105,37 +105,67 @@ public static class DrawKit
     /// </summary>
     public static void DrawCard(nint hdc, RECT rect, uint bg = Theme.ColorCard, uint border = Theme.ColorCardBorder)
     {
-        nint bgBrush = Win32Gdi.CreateSolidBrush(bg);
-        Win32Gdi.FillRect(hdc, in rect, bgBrush);
-        Win32Gdi.DeleteObject(bgBrush);
+        if (rect.Width <= 0 || rect.Height <= 0) return;
 
+        int radius = Math.Min(18, Math.Min(rect.Width, rect.Height) / 2);
+        nint brush = Win32Gdi.CreateSolidBrush(bg);
+        nint old = Win32Gdi.SelectObject(hdc, brush);
+        Win32Gdi.RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
+        Win32Gdi.SelectObject(hdc, old);
+        Win32Gdi.DeleteObject(brush);
+
+        // A subtle inner highlight creates the layered/glass edge without a heavy frame.
+        var inner = new RECT(rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1);
         nint borderBrush = Win32Gdi.CreateSolidBrush(border);
-        Win32Gdi.FrameRect(hdc, in rect, borderBrush);
+        nint oldBorder = Win32Gdi.SelectObject(hdc, borderBrush);
+        Win32Gdi.RoundRect(hdc, inner.left, inner.top, inner.right, inner.bottom, Math.Max(10, radius - 1), Math.Max(10, radius - 1));
+        Win32Gdi.SelectObject(hdc, oldBorder);
         Win32Gdi.DeleteObject(borderBrush);
+
+        var innerFill = new RECT(rect.left + 2, rect.top + 2, rect.right - 2, rect.bottom - 2);
+        nint fillBrush = Win32Gdi.CreateSolidBrush(bg);
+        nint oldFill = Win32Gdi.SelectObject(hdc, fillBrush);
+        Win32Gdi.RoundRect(hdc, innerFill.left, innerFill.top, innerFill.right, innerFill.bottom, Math.Max(8, radius - 2), Math.Max(8, radius - 2));
+        Win32Gdi.SelectObject(hdc, oldFill);
+        Win32Gdi.DeleteObject(fillBrush);
     }
 
-    /// <summary>
-    /// Draws a sleek, thick horizontal progress bar capsule.
-    /// </summary>
-    public static void DrawProgressBar(nint hdc, RECT rect, double percent, uint fillColor)
+    public static void DrawDivider(nint hdc, int left, int right, int y)
     {
-        nint trackBrush = Win32Gdi.CreateSolidBrush(Theme.ColorProgressBg);
-        Win32Gdi.FillRect(hdc, in rect, trackBrush);
-        Win32Gdi.DeleteObject(trackBrush);
+        var line = new RECT(left, y, right, y + 1);
+        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorDivider);
+        Win32Gdi.FillRect(hdc, in line, brush);
+        Win32Gdi.DeleteObject(brush);
+    }
 
-        int filledWidth = (int)Math.Round(Math.Clamp(percent, 0.0, 100.0) / 100.0 * rect.Width);
-        if (filledWidth > 0)
+    public static void DrawDot(nint hdc, int cx, int cy, int radius, uint color)
+    {
+        var rect = new RECT(cx - radius, cy - radius, cx + radius, cy + radius);
+        nint brush = Win32Gdi.CreateSolidBrush(color);
+        nint old = Win32Gdi.SelectObject(hdc, brush);
+        Win32Gdi.RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+        Win32Gdi.SelectObject(hdc, old);
+        Win32Gdi.DeleteObject(brush);
+    }
+
+    public static void DrawCardHeader(nint hdc, RECT bounds, string title, string subtitle, string badge = "")
+    {
+        DrawGdiText(hdc, title,
+            new RECT(bounds.left + 20, bounds.top + 14, bounds.right - 20, bounds.top + 40),
+            16, Theme.ColorTextPrimary, 750, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var fillRect = new RECT(rect.left, rect.top, rect.left + filledWidth, rect.bottom);
-            nint fillBrush = Win32Gdi.CreateSolidBrush(fillColor);
-            Win32Gdi.FillRect(hdc, in fillRect, fillBrush);
-            Win32Gdi.DeleteObject(fillBrush);
+            DrawGdiText(hdc, subtitle,
+                new RECT(bounds.left + 20, bounds.top + 40, bounds.right - 20, bounds.top + 60),
+                9, Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        }
+        if (!string.IsNullOrWhiteSpace(badge))
+        {
+            var badgeRect = new RECT(bounds.left + 20, bounds.top + 18, bounds.left + 122, bounds.top + 44);
+            DrawPillButton(hdc, badgeRect, badge, true, Theme.ColorPillBg, 9);
         }
     }
 
-    /// <summary>
-    /// Draws a modern 2026 Radial / Donut Ring Gauge with progress arc, inner glyph, and value.
-    /// </summary>
     public static void DrawRadialGauge(
         nint hdc,
         RECT bounds,
@@ -145,74 +175,57 @@ public static class DrawKit
         uint accentColor,
         string iconGlyph = "●")
     {
-        DrawCard(hdc, bounds);
+        DrawCard(hdc, bounds, Theme.ColorCardRaised, Theme.ColorCardBorder);
 
-        int cx = bounds.left + bounds.Width - 46;
+        int cx = bounds.left + bounds.Width - 52;
         int cy = bounds.top + bounds.Height / 2;
-        int outerR = 30;
-        int innerR = 23;
+        int outerR = Math.Min(31, bounds.Height / 2 - 10);
+        int innerR = outerR - 6;
 
-        // Draw track ring
         DrawRingArc(hdc, cx, cy, innerR, outerR, 0, 360, Theme.ColorProgressBg);
+        double clamped = Math.Clamp(percent, 0, 100);
+        int sweep = (int)Math.Round(clamped * 3.6);
+        if (sweep > 0) DrawRingArc(hdc, cx, cy, innerR, outerR, -90, sweep, accentColor);
 
-        // Draw active colored progress arc
-        double clampedPercent = Math.Clamp(percent, 0.0, 100.0);
-        int sweepAngle = (int)Math.Round(clampedPercent / 100.0 * 360.0);
-        if (sweepAngle > 0)
-        {
-            DrawRingArc(hdc, cx, cy, innerR, outerR, -90, sweepAngle, accentColor);
-        }
+        DrawGdiText(hdc, iconGlyph, new RECT(cx - 12, cy - 11, cx + 12, cy + 11), 9,
+            accentColor, 700, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
 
-        // Center Icon inside ring
-        var iconRect = new RECT(cx - 12, cy - 12, cx + 12, cy + 12);
-        DrawGdiText(hdc, iconGlyph, iconRect, 10, accentColor, 700, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-
-        // Text Section on the left of the ring
-        int textRight = cx - outerR - 10;
-        int textLeft = bounds.left + 14;
-
-        DrawGdiText(hdc, label, new RECT(textLeft, bounds.top + 10, textRight, bounds.top + 28), 10, Theme.ColorTextSecondary, 600);
-
-        string valStr = $"{Math.Round(clampedPercent)}%";
-        DrawGdiText(hdc, valStr, new RECT(textLeft, bounds.top + 28, textRight, bounds.top + 54), 18, Theme.ColorTextPrimary, 800);
-
+        int textRight = cx - outerR - 12;
+        DrawGdiText(hdc, label, new RECT(bounds.left + 16, bounds.top + 13, textRight, bounds.top + 34), 9,
+            Theme.ColorTextSecondary, 650, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, $"{Math.Round(clamped):0}%", new RECT(bounds.left + 16, bounds.top + 31, textRight, bounds.top + 61), 19,
+            Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
         if (!string.IsNullOrEmpty(subLabel))
         {
-            DrawGdiText(hdc, subLabel, new RECT(textLeft, bounds.top + 54, textRight, bounds.top + 72), 9, Theme.ColorTextMuted, 500);
+            DrawGdiText(hdc, subLabel, new RECT(bounds.left + 16, bounds.top + 58, textRight, bounds.bottom - 10), 8,
+                Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
         }
     }
 
     private static void DrawRingArc(nint hdc, int cx, int cy, int innerR, int outerR, int startAngleDeg, int sweepAngleDeg, uint color)
     {
         if (sweepAngleDeg <= 0) return;
-
         nint brush = Win32Gdi.CreateSolidBrush(color);
         nint oldBrush = Win32Gdi.SelectObject(hdc, brush);
-
-        int steps = Math.Max(4, sweepAngleDeg / 8);
-        double angleStep = (double)sweepAngleDeg / steps;
-
+        int steps = Math.Max(6, sweepAngleDeg / 6);
+        double step = (double)sweepAngleDeg / steps;
         for (int i = 0; i < steps; i++)
         {
-            double a1 = (startAngleDeg + i * angleStep) * Math.PI / 180.0;
-            double a2 = (startAngleDeg + (i + 1) * angleStep) * Math.PI / 180.0;
-
-            var pts = new POINT[4];
-            pts[0] = new POINT(cx + (int)(Math.Cos(a1) * innerR), cy + (int)(Math.Sin(a1) * innerR));
-            pts[1] = new POINT(cx + (int)(Math.Cos(a1) * outerR), cy + (int)(Math.Sin(a1) * outerR));
-            pts[2] = new POINT(cx + (int)(Math.Cos(a2) * outerR), cy + (int)(Math.Sin(a2) * outerR));
-            pts[3] = new POINT(cx + (int)(Math.Cos(a2) * innerR), cy + (int)(Math.Sin(a2) * innerR));
-
+            double a1 = (startAngleDeg + i * step) * Math.PI / 180.0;
+            double a2 = (startAngleDeg + (i + 1) * step) * Math.PI / 180.0;
+            var pts = new POINT[4]
+            {
+                new(cx + (int)(Math.Cos(a1) * innerR), cy + (int)(Math.Sin(a1) * innerR)),
+                new(cx + (int)(Math.Cos(a1) * outerR), cy + (int)(Math.Sin(a1) * outerR)),
+                new(cx + (int)(Math.Cos(a2) * outerR), cy + (int)(Math.Sin(a2) * outerR)),
+                new(cx + (int)(Math.Cos(a2) * innerR), cy + (int)(Math.Sin(a2) * innerR))
+            };
             Win32Gdi.Polygon(hdc, pts, 4);
         }
-
         Win32Gdi.SelectObject(hdc, oldBrush);
         Win32Gdi.DeleteObject(brush);
     }
 
-    /// <summary>
-    /// Renders a Live Multi-Series Line Chart with 4 series (CPU, RAM, GPU, Disk).
-    /// </summary>
     public static void DrawMultiSeriesChart(
         nint hdc,
         RECT bounds,
@@ -221,23 +234,25 @@ public static class DrawKit
         RingBuffer<double> gpuHistory,
         RingBuffer<double> diskHistory)
     {
-        DrawCard(hdc, bounds);
+        DrawCard(hdc, bounds, Theme.ColorCard, Theme.ColorCardBorder);
 
-        DrawGdiText(hdc, "نمودار لحظه‌ای منابع", new RECT(bounds.left + 14, bounds.top + 10, bounds.right - 14, bounds.top + 28), 11, Theme.ColorTextPrimary, 700, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, "نمودار لحظه‌ای منابع", new RECT(bounds.left + 18, bounds.top + 14, bounds.right - 18, bounds.top + 38),
+            12, Theme.ColorTextPrimary, 750, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        var range = new RECT(bounds.left + 16, bounds.top + 14, bounds.left + 112, bounds.top + 38);
+        DrawPillButton(hdc, range, "یک دقیقه اخیر  ˅", false, Theme.ColorPillBg, 8);
 
-        int legY = bounds.top + 34;
-        DrawGdiText(hdc, "● دیسک", new RECT(bounds.right - 70, legY, bounds.right - 14, legY + 16), 9, Theme.ColorNeonAmber, 600);
-        DrawGdiText(hdc, "● GPU", new RECT(bounds.right - 130, legY, bounds.right - 75, legY + 16), 9, Theme.ColorNeonGreen, 600);
-        DrawGdiText(hdc, "● حافظه", new RECT(bounds.right - 190, legY, bounds.right - 135, legY + 16), 9, Theme.ColorAccentPurple, 600);
-        DrawGdiText(hdc, "● CPU", new RECT(bounds.right - 250, legY, bounds.right - 195, legY + 16), 9, Theme.ColorAccentCyan, 600);
+        int legendY = bounds.top + 45;
+        DrawGdiText(hdc, "● CPU", new RECT(bounds.right - 86, legendY, bounds.right - 18, legendY + 18), 8, Theme.ColorAccentCyan, 600);
+        DrawGdiText(hdc, "● حافظه", new RECT(bounds.right - 160, legendY, bounds.right - 92, legendY + 18), 8, Theme.ColorAccentPurple, 600);
+        DrawGdiText(hdc, "● GPU", new RECT(bounds.right - 228, legendY, bounds.right - 166, legendY + 18), 8, Theme.ColorNeonGreen, 600);
+        DrawGdiText(hdc, "● دیسک", new RECT(bounds.right - 294, legendY, bounds.right - 234, legendY + 18), 8, Theme.ColorNeonAmber, 600);
 
-        int graphLeft = bounds.left + 40;
-        int graphRight = bounds.right - 20;
-        int graphTop = bounds.top + 60;
+        int graphLeft = bounds.left + 42;
+        int graphRight = bounds.right - 18;
+        int graphTop = bounds.top + 70;
         int graphBottom = bounds.bottom - 20;
         int graphW = graphRight - graphLeft;
         int graphH = graphBottom - graphTop;
-
         if (graphW <= 10 || graphH <= 10) return;
 
         DrawGridLine(hdc, graphLeft, graphRight, graphTop, "100%");
@@ -252,30 +267,30 @@ public static class DrawKit
 
     private static void DrawGridLine(nint hdc, int left, int right, int y, string label)
     {
-        var lineRect = new RECT(left, y, right, y + 1);
-        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorCardBorder);
-        Win32Gdi.FillRect(hdc, in lineRect, brush);
+        var line = new RECT(left, y, right, y + 1);
+        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorDivider);
+        Win32Gdi.FillRect(hdc, in line, brush);
         Win32Gdi.DeleteObject(brush);
-
-        DrawGdiText(hdc, label, new RECT(left - 36, y - 8, left - 4, y + 8), 8, Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, label, new RECT(left - 38, y - 8, left - 4, y + 8), 7, Theme.ColorTextDim, 500,
+            Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
     }
 
     private static void DrawSeriesLine(nint hdc, RingBuffer<double> history, int left, int top, int width, int height, uint color)
     {
         int count = history.Count;
         if (count < 2) return;
-
         var points = new POINT[count];
         for (int i = 0; i < count; i++)
         {
-            double val = Math.Clamp(history[i], 0.0, 100.0);
-            int px = left + (int)((double)i / (count - 1) * width);
-            int py = top + height - (int)(val / 100.0 * height);
-            points[i] = new POINT(px, py);
+            double value = Math.Clamp(history[i], 0, 100);
+            points[i] = new POINT(
+                left + (int)((double)i / (count - 1) * width),
+                top + height - (int)(value / 100.0 * height));
         }
-
-        nint pen = Win32Gdi.CreateSolidBrush(color);
+        nint pen = Win32Gdi.CreatePen(0, 2, color);
+        nint oldPen = Win32Gdi.SelectObject(hdc, pen);
         Win32Gdi.Polyline(hdc, points, count);
+        Win32Gdi.SelectObject(hdc, oldPen);
         Win32Gdi.DeleteObject(pen);
     }
 
@@ -284,21 +299,24 @@ public static class DrawKit
     /// </summary>
     public static void DrawCheckbox(nint hdc, RECT rect, bool isChecked)
     {
+        int radius = Math.Min(6, Math.Min(rect.Width, rect.Height) / 2);
         uint bg = isChecked ? Theme.ColorAccentCyan : Theme.ColorPillBg;
         uint border = isChecked ? Theme.ColorAccentCyan : Theme.ColorCardBorder;
-
-        nint bgBrush = Win32Gdi.CreateSolidBrush(bg);
-        Win32Gdi.FillRect(hdc, in rect, bgBrush);
-        Win32Gdi.DeleteObject(bgBrush);
-
-        nint borderBrush = Win32Gdi.CreateSolidBrush(border);
-        Win32Gdi.FrameRect(hdc, in rect, borderBrush);
-        Win32Gdi.DeleteObject(borderBrush);
-
-        if (isChecked)
+        nint brush = Win32Gdi.CreateSolidBrush(bg);
+        nint old = Win32Gdi.SelectObject(hdc, brush);
+        Win32Gdi.RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+        Win32Gdi.SelectObject(hdc, old);
+        Win32Gdi.DeleteObject(brush);
+        if (!isChecked)
         {
-            DrawGdiText(hdc, "✓", rect, 11, Theme.ColorBackground, 900, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+            nint borderBrush = Win32Gdi.CreateSolidBrush(border);
+            nint oldBorder = Win32Gdi.SelectObject(hdc, borderBrush);
+            Win32Gdi.RoundRect(hdc, rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1, radius * 2, radius * 2);
+            Win32Gdi.SelectObject(hdc, oldBorder);
+            Win32Gdi.DeleteObject(borderBrush);
         }
+        if (isChecked)
+            DrawGdiText(hdc, "✓", rect, 9, Theme.ColorBackground, 900, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
     }
 
     /// <summary>
@@ -306,21 +324,19 @@ public static class DrawKit
     /// </summary>
     public static void DrawSearchBox(nint hdc, RECT rect, string query, string placeholder)
     {
-        nint bgBrush = Win32Gdi.CreateSolidBrush(Theme.ColorSearchBg);
-        Win32Gdi.FillRect(hdc, in rect, bgBrush);
-        Win32Gdi.DeleteObject(bgBrush);
+        int radius = Math.Min(18, rect.Height / 2);
+        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorSearchBg);
+        nint old = Win32Gdi.SelectObject(hdc, brush);
+        Win32Gdi.RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+        Win32Gdi.SelectObject(hdc, old);
+        Win32Gdi.DeleteObject(brush);
 
-        nint borderBrush = Win32Gdi.CreateSolidBrush(Theme.ColorCardBorder);
-        Win32Gdi.FrameRect(hdc, in rect, borderBrush);
-        Win32Gdi.DeleteObject(borderBrush);
-
-        DrawGdiText(hdc, "🔍", new RECT(rect.right - 28, rect.top, rect.right - 8, rect.bottom), 10, Theme.ColorTextSecondary, 400, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-
-        string text = string.IsNullOrEmpty(query) ? placeholder : query;
-        uint textColor = string.IsNullOrEmpty(query) ? Theme.ColorTextMuted : Theme.ColorTextPrimary;
-
-        var textRect = new RECT(rect.left + 12, rect.top, rect.right - 32, rect.bottom);
-        DrawGdiText(hdc, text, textRect, 11, textColor, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, "⌕", new RECT(rect.right - 42, rect.top, rect.right - 12, rect.bottom), 14,
+            Theme.ColorTextMuted, 500, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        string text = string.IsNullOrWhiteSpace(query) ? placeholder : query;
+        uint textColor = string.IsNullOrWhiteSpace(query) ? Theme.ColorTextMuted : Theme.ColorTextPrimary;
+        DrawGdiText(hdc, text, new RECT(rect.left + 18, rect.top, rect.right - 48, rect.bottom), 9,
+            textColor, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
     }
 
     /// <summary>
@@ -328,17 +344,16 @@ public static class DrawKit
     /// </summary>
     public static void DrawPillButton(nint hdc, RECT rect, string text, bool isPrimary, uint accentColor = Theme.ColorPillBg, int fontSize = 11)
     {
-        uint bg = isPrimary ? Theme.ColorPillBg : Theme.ColorCard;
-        uint fg = isPrimary ? Theme.ColorTextPrimary : Theme.ColorTextSecondary;
-
+        uint bg = isPrimary ? accentColor : Theme.ColorPillBg;
         nint brush = Win32Gdi.CreateSolidBrush(bg);
-        Win32Gdi.FillRect(hdc, in rect, brush);
+        nint old = Win32Gdi.SelectObject(hdc, brush);
+        int radius = Math.Min(12, rect.Height / 2);
+        Win32Gdi.RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+        Win32Gdi.SelectObject(hdc, old);
         Win32Gdi.DeleteObject(brush);
 
-        nint borderBrush = Win32Gdi.CreateSolidBrush(Theme.ColorCardBorder);
-        Win32Gdi.FrameRect(hdc, in rect, borderBrush);
-        Win32Gdi.DeleteObject(borderBrush);
-
-        DrawGdiText(hdc, text, rect, fontSize, fg, 700, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, text, rect, fontSize, isPrimary ? Theme.ColorTextPrimary : Theme.ColorTextSecondary, 700,
+            Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
     }
+
 }

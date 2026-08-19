@@ -61,6 +61,9 @@ public static partial class Win32Gdi
     public static partial nint CreateSolidBrush(uint color);
 
     [LibraryImport("gdi32.dll", SetLastError = true)]
+    public static partial nint CreatePen(int fnPenStyle, int nWidth, uint color);
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool BitBlt(
         nint hdc,
