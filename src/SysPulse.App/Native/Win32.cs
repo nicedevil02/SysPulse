@@ -10,6 +10,7 @@ public static partial class Win32
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_PAINT = 0x000F;
     public const uint WM_CLOSE = 0x0010;
+    public const uint WM_NCLBUTTONDOWN = 0x00A1;
     public const uint WM_ACTIVATE = 0x0006;
     public const uint WM_TIMER = 0x0113;
     public const uint WM_COMMAND = 0x0111;
@@ -29,6 +30,7 @@ public static partial class Win32
     public const uint WM_ENDSESSION = 0x0016;
     public const uint WM_SETCURSOR = 0x0020;
     public const uint HTCLIENT = 1;
+    public const uint HTCAPTION = 2;
 
     public const int IDC_ARROW = 32512;
     public const int IDC_HAND = 32649;
@@ -117,6 +119,9 @@ public static partial class Win32
 
     [LibraryImport("user32.dll")]
     public static partial nint DefWindowProcW(nint hWnd, uint uMsg, nuint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SendMessageW(nint hWnd, uint Msg, nuint wParam, nint lParam);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

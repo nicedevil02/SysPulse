@@ -194,12 +194,12 @@ public static class Program
         finally
         {
             FocusMode.Disable();
-            sampler.Dispose();
-            trayIcons.Dispose();
-            widget.Dispose();
-            dockedBar.Dispose();
-            flyout.Dispose();
-            dashboard.Dispose();
+            sampler?.Dispose();
+            trayIcons?.Dispose();
+            widget?.Dispose();
+            dockedBar?.Dispose();
+            flyout?.Dispose();
+            dashboard?.Dispose();
         }
 
         return 0;

@@ -6,19 +6,23 @@ namespace SysPulse.App.Render;
 /// </summary>
 public static class Theme
 {
-    public const uint ColorBackground = 0x000B1020;      // #20100B-ish deep navy
-    public const uint ColorSidebar = 0x000D1426;
-    public const uint ColorCard = 0x00121A2C;
-    public const uint ColorCardRaised = 0x00162032;
-    public const uint ColorCardHover = 0x001C2740;
-    public const uint ColorCardBorder = 0x0025344F;
-    public const uint ColorDivider = 0x001A2940;
-    public const uint ColorHeaderBar = 0x000F1728;
+    public const uint ColorBackground = 0x00110D08;      // near-black navy with warm cinematic undertone
+    public const uint ColorBackgroundGlowBlue = 0x00231306;
+    public const uint ColorBackgroundGlowAmber = 0x00124186;
+    public const uint ColorShell = 0x000A101B;
+    public const uint ColorSidebar = 0x000C1421;
+    public const uint ColorCard = 0x00101725;
+    public const uint ColorCardRaised = 0x0015202F;
+    public const uint ColorCardHover = 0x001E2C42;
+    public const uint ColorCardBorder = 0x003A4B67;
+    public const uint ColorGlassBorder = 0x00645A45;
+    public const uint ColorDivider = 0x001C2A3C;
+    public const uint ColorHeaderBar = 0x00121A27;
 
-    public const uint ColorTextPrimary = 0x00F6F8FC;
-    public const uint ColorTextSecondary = 0x00B2BCD0;
-    public const uint ColorTextMuted = 0x006C7890;
-    public const uint ColorTextDim = 0x004A566D;
+    public const uint ColorTextPrimary = 0x00F8FAFF;
+    public const uint ColorTextSecondary = 0x00B7C3D7;
+    public const uint ColorTextMuted = 0x0077869D;
+    public const uint ColorTextDim = 0x0057657B;
 
     public const uint ColorAccentCyan = 0x00E7A42B;      // #2BA4E7
     public const uint ColorAccentPurple = 0x00C97CFF;    // #FF7CC9

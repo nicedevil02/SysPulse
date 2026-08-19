@@ -3,6 +3,7 @@ using SysPulse.App.Features;
 using SysPulse.App.Metrics;
 using SysPulse.App.Native;
 using SysPulse.App.Render;
+using SysPulse.App.Runtime;
 using SysPulse.Core.Format;
 using SysPulse.Core.I18n;
 using SysPulse.Core.Metrics;
@@ -41,6 +42,12 @@ public sealed class DashboardWindow : IDisposable
     private MetricsSnapshot _latestSnapshot = MetricsSnapshot.Empty;
     private List<ProcessInfoItem> _lastProcesses = new(256);
 
+    private const int DashboardMargin = 22;
+    private const int DashboardChromeHeight = 76;
+    private const int DashboardSidebarWidth = 258;
+    private const int DashboardRightWidth = 372;
+    private const int DashboardGap = 18;
+
     private int _width = 1480;
     private int _height = 900;
 
@@ -72,7 +79,7 @@ public sealed class DashboardWindow : IDisposable
 
         _hwnd = Win32.CreateWindowExW(
             0, WindowClassName, "SysPulse — مدیریت سیستم",
-            Win32.WS_OVERLAPPEDWINDOW,
+            Win32.WS_POPUP,
             60, 40, _width, _height, 0, 0, 0, 0);
 
         ApplyDarkThemeAndStyling();
@@ -132,7 +139,10 @@ public sealed class DashboardWindow : IDisposable
             _processListView.SetProcesses(_lastProcesses);
             _processListView.SetFilter(_searchQuery);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn($"Dashboard process refresh failed: {ex.Message}");
+        }
     }
 
     private void Paint(nint hdc)
@@ -149,20 +159,16 @@ public sealed class DashboardWindow : IDisposable
         {
             FillBackground(memDc, w, h);
 
-            const int margin = 18;
-            const int sidebarW = 258;
-            const int rightW = 352;
-            const int gap = 16;
-            const int headerH = 72;
+            var shell = GetShellRect(w, h);
+            DrawKit.DrawOutlineCard(memDc, shell, Theme.ColorShell, Theme.ColorCardBorder);
+            RenderWindowChrome(memDc, GetChromeRect(shell));
 
-            var sidebar = new RECT(margin, margin, margin + sidebarW, h - margin);
-            var main = new RECT(sidebar.right + gap, margin, w - margin - rightW - gap, h - margin);
-            var right = new RECT(w - margin - rightW, margin, w - margin, h - margin);
-            var header = new RECT(main.left, margin, main.right, margin + headerH);
-            var workspace = new RECT(main.left, header.bottom + gap, main.right, main.bottom);
+            var sidebar = GetSidebarRect(shell);
+            var main = GetMainRect(shell, sidebar);
+            var right = GetTelemetryRect(shell);
+            var workspace = new RECT(main.left, main.top, main.right, main.bottom);
 
             RenderSidebar(memDc, sidebar);
-            RenderHeader(memDc, header);
             RenderWorkspace(memDc, workspace);
             RenderTelemetry(memDc, right);
 
@@ -185,8 +191,9 @@ public sealed class DashboardWindow : IDisposable
 
         // Large low-contrast atmospheric blobs. They are intentionally simple
         // so the native renderer remains fast even during 1-second telemetry ticks.
-        DrawAmbientBlob(hdc, new RECT(w - 500, -180, w + 80, 390), Theme.ColorBlueActive);
-        DrawAmbientBlob(hdc, new RECT(-220, h - 360, 420, h + 100), Theme.ColorSelection);
+        DrawAmbientBlob(hdc, new RECT(w - 500, -180, w + 80, 390), Theme.ColorBackgroundGlowAmber);
+        DrawAmbientBlob(hdc, new RECT(-240, h - 390, 450, h + 120), Theme.ColorBackgroundGlowBlue);
+        DrawAmbientBlob(hdc, new RECT(w / 2 - 260, h - 120, w / 2 + 360, h + 70), Theme.ColorBlueActive);
     }
 
     private static void DrawAmbientBlob(nint hdc, RECT rect, uint color)
@@ -198,17 +205,53 @@ public sealed class DashboardWindow : IDisposable
         Win32Gdi.DeleteObject(brush);
     }
 
+    private static RECT GetShellRect(int width, int height) =>
+        new(DashboardMargin, DashboardMargin, width - DashboardMargin, height - DashboardMargin);
+
+    private static RECT GetChromeRect(RECT shell) =>
+        new(shell.left, shell.top, shell.right, shell.top + DashboardChromeHeight);
+
+    private static RECT GetSidebarRect(RECT shell) =>
+        new(shell.left, shell.top, shell.left + DashboardSidebarWidth, shell.bottom);
+
+    private static RECT GetMainRect(RECT shell, RECT sidebar) =>
+        new(sidebar.right + DashboardGap, shell.top + DashboardChromeHeight, shell.right - DashboardRightWidth - DashboardGap, shell.bottom - 22);
+
+    private static RECT GetTelemetryRect(RECT shell) =>
+        new(shell.right - DashboardRightWidth, shell.top + DashboardChromeHeight, shell.right - 14, shell.bottom - 22);
+
+    private void RenderWindowChrome(nint hdc, RECT rect)
+    {
+        DrawKit.DrawGdiText(hdc, "×", new RECT(rect.left + 24, rect.top + 22, rect.left + 44, rect.top + 46), 16,
+            Theme.ColorTextSecondary, 300, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawKit.DrawGdiText(hdc, "–", new RECT(rect.left + 78, rect.top + 22, rect.left + 98, rect.top + 46), 16,
+            Theme.ColorTextSecondary, 300, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawKit.DrawGdiText(hdc, "□", new RECT(rect.left + 128, rect.top + 22, rect.left + 148, rect.top + 46), 11,
+            Theme.ColorTextSecondary, 300, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+
+        int searchW = Math.Min(470, rect.Width / 3);
+        var search = new RECT(rect.left + (rect.Width - searchW) / 2, rect.top + 18, rect.left + (rect.Width + searchW) / 2, rect.top + 62);
+        DrawKit.DrawSearchBox(hdc, search, _searchQuery, "جستجو در برنامه‌ها و پردازه‌ها...");
+
+        var brand = new RECT(rect.right - 248, rect.top + 15, rect.right - 82, rect.top + 60);
+        DrawKit.DrawGdiText(hdc, "مدیریت سیستم", new RECT(brand.left, brand.top, brand.right, brand.top + 24), 12,
+            Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawKit.DrawGdiText(hdc, "کنترل بیشتر، عملکرد بهتر", new RECT(brand.left, brand.top + 24, brand.right, brand.bottom), 8,
+            Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawKit.DrawCard(hdc, new RECT(rect.right - 66, rect.top + 15, rect.right - 18, rect.top + 60), Theme.ColorCardRaised, Theme.ColorDivider);
+        DrawKit.DrawGdiText(hdc, "⌁", new RECT(rect.right - 66, rect.top + 15, rect.right - 18, rect.top + 60), 19,
+            Theme.ColorNeonGreen, 800, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawKit.DrawDivider(hdc, rect.left + 1, rect.right - 1, rect.bottom - 1);
+    }
+
     private void RenderSidebar(nint hdc, RECT rect)
     {
         DrawKit.DrawCard(hdc, rect, Theme.ColorSidebar, Theme.ColorCardBorder);
 
-        // Brand row
-        DrawKit.DrawDot(hdc, rect.left + 28, rect.top + 31, 5, Theme.ColorNeonGreen);
-        DrawKit.DrawGdiText(hdc, "مدیریت سیستم", new RECT(rect.left + 44, rect.top + 16, rect.right - 20, rect.top + 40),
-            14, Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-        DrawKit.DrawGdiText(hdc, "کنترل هوشمند، عملکرد بهتر", new RECT(rect.left + 44, rect.top + 39, rect.right - 20, rect.top + 56),
-            8, Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-
+        var topShade = new RECT(rect.left, rect.top, rect.right, rect.top + 76);
+        nint topBrush = Win32Gdi.CreateSolidBrush(Theme.ColorHeaderBar);
+        Win32Gdi.FillRect(hdc, in topShade, topBrush);
+        Win32Gdi.DeleteObject(topBrush);
         DrawKit.DrawDivider(hdc, rect.left + 18, rect.right - 18, rect.top + 76);
 
         string[] titles = { "برنامه‌های فعال", "پردازه‌ها", "عملکرد سیستم", "راهکارها", "تنظیمات" };
@@ -222,19 +265,28 @@ public sealed class DashboardWindow : IDisposable
             y += 72;
         }
 
-        var insight = new RECT(rect.left + 14, rect.bottom - 192, rect.right - 14, rect.bottom - 54);
+        var insight = new RECT(rect.left + 14, rect.bottom - 210, rect.right - 14, rect.bottom - 54);
         DrawKit.DrawCard(hdc, insight, Theme.ColorCardRaised, Theme.ColorCardBorder);
-        DrawKit.DrawGdiText(hdc, "سیستمی آرام", new RECT(insight.left + 14, insight.top + 16, insight.right - 14, insight.top + 39),
+        DrawSidebarLandscape(hdc, new RECT(insight.left + 1, insight.top + 1, insight.right - 1, insight.top + 72));
+        DrawKit.DrawGdiText(hdc, "سیستمی آرام", new RECT(insight.left + 14, insight.top + 84, insight.right - 14, insight.top + 107),
             12, Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-        DrawKit.DrawGdiText(hdc, "برای کارهای بزرگ", new RECT(insight.left + 14, insight.top + 39, insight.right - 14, insight.top + 61),
+        DrawKit.DrawGdiText(hdc, "برای کارهای بزرگ", new RECT(insight.left + 14, insight.top + 107, insight.right - 14, insight.top + 129),
             12, Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-        DrawKit.DrawGdiText(hdc, "A calmer system for bigger work", new RECT(insight.left + 14, insight.top + 72, insight.right - 14, insight.top + 100),
+        DrawKit.DrawGdiText(hdc, "A calmer system for bigger work", new RECT(insight.left + 14, insight.top + 130, insight.right - 14, insight.top + 150),
             8, Theme.ColorTextMuted, 500, Win32Gdi.DT_LEFT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
         DrawKit.DrawDot(hdc, insight.right - 24, insight.bottom - 18, 4, Theme.ColorAccentPurple);
 
         DrawKit.DrawGdiText(hdc, "v2.0.0", new RECT(rect.left + 18, rect.bottom - 40, rect.left + 86, rect.bottom - 18),
             8, Theme.ColorTextDim, 600, Win32Gdi.DT_LEFT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-        DrawKit.DrawPillButton(hdc, new RECT(rect.right - 70, rect.bottom - 42, rect.right - 18, rect.bottom - 16), "☾", false, Theme.ColorPillBg, 10);
+    }
+
+    private static void DrawSidebarLandscape(nint hdc, RECT rect)
+    {
+        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorBackgroundGlowAmber);
+        Win32Gdi.FillRect(hdc, in rect, brush);
+        Win32Gdi.DeleteObject(brush);
+        DrawKit.DrawGdiText(hdc, "▲       ▲▲        ▲", new RECT(rect.left + 10, rect.bottom - 42, rect.right - 10, rect.bottom - 14),
+            24, Theme.ColorBackground, 900, Win32Gdi.DT_CENTER | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
     }
 
     private static void DrawNavMenuItem(nint hdc, int x, int y, int width, int height, string title, string sub, string icon, bool active)
@@ -254,22 +306,6 @@ public sealed class DashboardWindow : IDisposable
             Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
         DrawKit.DrawGdiText(hdc, sub, new RECT(rect.left + 58, rect.top + 31, rect.right - 16, rect.top + 52),
             7, Theme.ColorTextMuted, 500, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-    }
-
-    private void RenderHeader(nint hdc, RECT rect)
-    {
-        DrawKit.DrawGdiText(hdc, "داشبورد", new RECT(rect.right - 150, rect.top + 4, rect.right, rect.top + 30),
-            9, Theme.ColorTextMuted, 600, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-        DrawKit.DrawGdiText(hdc, "مدیریت هوشمند سیستم", new RECT(rect.right - 250, rect.top + 24, rect.right, rect.top + 52),
-            17, Theme.ColorTextPrimary, 800, Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
-
-        int searchW = Math.Min(470, rect.Width - 320);
-        var search = new RECT(rect.left + (rect.Width - searchW) / 2, rect.top + 13,
-            rect.left + (rect.Width + searchW) / 2, rect.top + 55);
-        DrawKit.DrawSearchBox(hdc, search, _searchQuery, "جستجو در برنامه‌ها و پردازه‌ها...");
-
-        var status = new RECT(rect.left + 4, rect.top + 16, rect.left + 132, rect.top + 52);
-        DrawKit.DrawPillButton(hdc, status, "●  سیستم پایدار", false, Theme.ColorPillBg, 8);
     }
 
     private void RenderWorkspace(nint hdc, RECT bounds)
@@ -361,13 +397,15 @@ public sealed class DashboardWindow : IDisposable
                 int clickY = (int)((lParam.ToInt64() >> 16) & 0xFFFF);
                 Win32.GetClientRect(hWnd, out var rcClient);
 
-                const int margin = 18;
-                const int sidebarW = 258;
-                const int rightW = 352;
-                const int gap = 16;
-                const int headerH = 72;
+                var shell = GetShellRect(rcClient.Width, rcClient.Height);
+                var chrome = GetChromeRect(shell);
+                if (clickX >= chrome.left && clickX <= chrome.right && clickY >= chrome.top && clickY <= chrome.bottom)
+                {
+                    HandleChromeClick(hWnd, clickX, clickY, chrome);
+                    return 0;
+                }
 
-                var sidebar = new RECT(margin, margin, margin + sidebarW, rcClient.Height - margin);
+                var sidebar = GetSidebarRect(shell);
                 if (clickX >= sidebar.left && clickX <= sidebar.right && clickY >= sidebar.top && clickY <= sidebar.bottom)
                 {
                     int menuY = sidebar.top + 92;
@@ -384,8 +422,8 @@ public sealed class DashboardWindow : IDisposable
                     return 0;
                 }
 
-                var main = new RECT(sidebar.right + gap, margin, rcClient.Width - margin - rightW - gap, rcClient.Height - margin);
-                var workspace = new RECT(main.left, main.top + headerH + gap, main.right, main.bottom);
+                var main = GetMainRect(shell, sidebar);
+                var workspace = new RECT(main.left, main.top, main.right, main.bottom);
                 if (clickX >= workspace.left && clickX <= workspace.right && clickY >= workspace.top && clickY <= workspace.bottom)
                 {
                     _processListView.HandleClick(clickX, clickY, workspace, hWnd);
@@ -400,6 +438,31 @@ public sealed class DashboardWindow : IDisposable
         }
 
         return Win32.DefWindowProcW(hWnd, msg, wParam, lParam);
+    }
+
+
+    private void HandleChromeClick(nint hWnd, int x, int y, RECT chrome)
+    {
+        if (x >= chrome.left + 18 && x <= chrome.left + 52 && y >= chrome.top + 16 && y <= chrome.top + 58)
+        {
+            Hide();
+            return;
+        }
+
+        if (x >= chrome.left + 70 && x <= chrome.left + 106 && y >= chrome.top + 16 && y <= chrome.top + 58)
+        {
+            Win32.ShowWindow(hWnd, 6);
+            return;
+        }
+
+        if (x >= chrome.left + 120 && x <= chrome.left + 158 && y >= chrome.top + 16 && y <= chrome.top + 58)
+        {
+            Win32.ShowWindow(hWnd, 3);
+            return;
+        }
+
+        Win32.ReleaseCapture();
+        Win32.SendMessageW(hWnd, Win32.WM_NCLBUTTONDOWN, (nuint)Win32.HTCAPTION, 0);
     }
 
     public void Dispose()

@@ -130,6 +130,26 @@ public static class DrawKit
         Win32Gdi.DeleteObject(fillBrush);
     }
 
+
+    public static void DrawOutlineCard(nint hdc, RECT rect, uint bg = Theme.ColorCard, uint border = Theme.ColorCardBorder)
+    {
+        DrawCard(hdc, rect, bg, border);
+        var shine = new RECT(rect.left + 18, rect.top + 2, rect.right - 18, rect.top + 3);
+        nint brush = Win32Gdi.CreateSolidBrush(Theme.ColorGlassBorder);
+        Win32Gdi.FillRect(hdc, in shine, brush);
+        Win32Gdi.DeleteObject(brush);
+    }
+
+    public static void DrawMetricChip(nint hdc, RECT rect, string label, string value, uint accent)
+    {
+        DrawCard(hdc, rect, Theme.ColorCardRaised, Theme.ColorCardBorder);
+        DrawDot(hdc, rect.right - 24, rect.top + 22, 4, accent);
+        DrawGdiText(hdc, label, new RECT(rect.left + 14, rect.top + 12, rect.right - 38, rect.top + 32), 8, Theme.ColorTextMuted, 650,
+            Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+        DrawGdiText(hdc, value, new RECT(rect.left + 14, rect.top + 32, rect.right - 18, rect.bottom - 10), 13, Theme.ColorTextPrimary, 800,
+            Win32Gdi.DT_RIGHT | Win32Gdi.DT_VCENTER | Win32Gdi.DT_SINGLELINE);
+    }
+
     public static void DrawDivider(nint hdc, int left, int right, int y)
     {
         var line = new RECT(left, y, right, y + 1);
